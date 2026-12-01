@@ -28,9 +28,10 @@ RUN nix develop /opt/riot-flake#default --command \
     bash -c 'ln -sf "$(command -v bash)" /bin/bash'
 
 ARG SOURCE_COMMIT=unknown
-ENV SOURCE_COMMIT=${SOURCE_COMMIT}
+ENV SOURCE_COMMIT=${SOURCE_COMMIT} \
+    GIT_CACHE_DIR=/cache/gitcache
 COPY . /opt/riot-flake
-RUN mkdir -p /src /results /cache/dlcache /cache/ccache \
+RUN mkdir -p /src /results /cache/dlcache /cache/ccache /cache/gitcache \
     && cp -a /opt/riot-flake /src/riot
 COPY dist/nix/ci/entrypoint.sh /usr/local/bin/riot-nix-ci
 RUN chmod 0755 /usr/local/bin/riot-nix-ci \

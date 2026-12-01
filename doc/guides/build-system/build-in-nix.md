@@ -72,6 +72,10 @@ Some environments are selected from application or board properties:
 
 `BUILD_IN_DOCKER` is not needed and should not be set inside the Nix shell.
 
+All development shells configure `git-cache-rs` through `GIT_CACHE_RS`. Its
+repository cache defaults to `~/.gitcache`; set `GIT_CACHE_DIR` to use a
+persistent cache at a different location.
+
 ## Entering the Development Shell Manually
 
 From the RIOT repository root:

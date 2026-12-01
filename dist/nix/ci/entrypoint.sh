@@ -9,7 +9,7 @@ flake_dir="${NIX_FLAKE:-/opt/riot-flake}"
 result_dir="${RESULT_DIR:-/results}"
 
 mkdir -p "${result_dir}" "${DLCACHE_DIR:-/cache/dlcache}" \
-    "${CCACHE_DIR:-/cache/ccache}"
+    "${CCACHE_DIR:-/cache/ccache}" "${GIT_CACHE_DIR:-/cache/gitcache}"
 cd "${riot_dir}"
 
 export NIX_FLAKE="${flake_dir}"

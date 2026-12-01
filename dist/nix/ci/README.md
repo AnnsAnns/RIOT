@@ -43,8 +43,9 @@ docker run --rm \
 ```
 
 The cache volume is optional but recommended. It preserves downloaded package
-sources and compiler cache data between runs. The container exits successfully
-only if the compile script and all recorded builds succeed. A failed build still
+sources, git-cache-rs repositories, and compiler cache data between runs. The
+container exits successfully only if the compile script and all recorded builds
+succeed. A failed build still
 produces a complete report.
 
 Podman accepts the same commands; replace `docker` with `podman`.
