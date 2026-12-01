@@ -23,6 +23,9 @@ COPY dist/nix/python /opt/riot-flake/dist/nix/python
 # Realize the default development shell while building the image. Target
 # shells reuse most of these packages and are entered automatically per build.
 RUN nix develop /opt/riot-flake#default --command true
+# RIOT's Murdock helper and several build scripts use /bin/bash explicitly.
+RUN nix develop /opt/riot-flake#default --command \
+    bash -c 'ln -sf "$(command -v bash)" /bin/bash'
 
 ARG SOURCE_COMMIT=unknown
 ENV SOURCE_COMMIT=${SOURCE_COMMIT}
