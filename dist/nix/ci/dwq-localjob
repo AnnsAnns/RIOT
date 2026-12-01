@@ -1,0 +1,16 @@
+#!/usr/bin/env sh
+# SPDX-FileCopyrightText: 2026 AnnsAnn
+# SPDX-License-Identifier: LGPL-2.1-only
+
+# Local replacement for Murdock's dwq-localjob helper. compile_like_murdock.py
+# only needs the command after "--" to run; no distributed queue is involved.
+while [ "$#" -gt 0 ]; do
+    if [ "$1" = "--" ]; then
+        shift
+        exec "$@"
+    fi
+    shift
+done
+
+echo "dwq-localjob: no command separator '--' provided" >&2
+exit 2

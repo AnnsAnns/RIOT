@@ -417,6 +417,10 @@ compile() {
                         dwq-localjob \
                         --command-override "./.murdock run_test ${appdir} ${board}:${toolchain}" \
                         -- make -C${appdir} test
+                    local test_res=$?
+                    if [ "${NIX_CI_PROPAGATE_TEST_RESULT:-0}" = 1 ]; then
+                        RES=$test_res
+                    fi
                 elif is_in_list "$board" "$TEST_BOARDS_AVAILABLE"; then
                     echo "-- test_hash=$test_hash"
                     if test_cache_get $test_hash; then

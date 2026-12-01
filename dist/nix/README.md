@@ -8,6 +8,8 @@ This directory contains the package definitions used by the RIOT Nix flake
 - `vera.nix` builds `vera++`
 - `git-cache.nix` builds `git-cache-rs`
 - `python/` contains Python packages that are missing from nixpkgs.
+- `ci/` contains the Docker-based Murdock-style full-build runner and its
+  detailed reporting tools.
 
 See the [Build in Nix guide](../../doc/guides/build-system/build-in-nix.md) for
 usage instructions.
