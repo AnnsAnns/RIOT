@@ -15,6 +15,8 @@ rustPlatform.buildRustPackage rec {
     hash = "sha256-Z0YJiOX7VYhNwLmn1hkdCXdDiSY6O8KEyOd2j/Z5KJk=";
   };
 
+  patches = [ ./git-cache-rs-lockfile.patch ];
+
   cargoHash = "sha256-tq0a8FdAzls1bHTENNZ/YVzrRpc6TKddbK38X0IJxA8=";
 
   meta = {

@@ -1,0 +1,30 @@
+diff --git a/src/lib.rs b/src/lib.rs
+index 91340b2..f6f4a45 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -629,12 +629,21 @@ impl GitCacheRepo {
+         let base_path = self.repo.path.parent().unwrap();
+         std::fs::create_dir_all(&base_path)
+             .with_context(|| format!("creating repo base path '{base_path}'"))?;
+
+         let lock_path = self.repo.path.with_extension("git.lock");
+-        Ok(fd_lock::RwLock::new(
+-            std::fs::File::create(&lock_path)
+-                .with_context(|| format!("creating lock file \"{lock_path}\""))?,
+-        ))
++
++        // A read lock requires a readable file descriptor on filesystems
++        // that implement flock() through fcntl(), such as some network
++        // filesystems. File::create() opens the file write-only and can make
++        // the read lock fail with EBADF there.
++        let lock_file = std::fs::OpenOptions::new()
++            .read(true)
++            .write(true)
++            .create(true)
++            .truncate(true)
++            .open(&lock_path)
++            .with_context(|| format!("creating lock file \"{lock_path}\""))?;
++        Ok(fd_lock::RwLock::new(lock_file))
+     }
+
+     fn get_submodules(&self) -> std::result::Result<Vec<String>, anyhow::Error> {
