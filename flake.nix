@@ -548,6 +548,15 @@
 
           shellHook =
             commonShellHook
+            + ''
+              # RIOT only auto-detects git-cache-rs in CARGO_HOME. Point to the
+              # Nix package explicitly and keep its repository cache writable.
+              export GIT_CACHE_RS="''${GIT_CACHE_RS:-${
+                pkgs.callPackage ./dist/nix/git-cache.nix { }
+              }/bin/git-cache}"
+              export GIT_CACHE_DIR="''${GIT_CACHE_DIR:-$HOME/.gitcache}"
+              mkdir -p "$GIT_CACHE_DIR"
+            ''
             + lib.optionalString withSDL ''
               export PATH=${sdl2ConfigFor system}/bin:$PATH
             ''
