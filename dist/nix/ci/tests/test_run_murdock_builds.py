@@ -109,6 +109,33 @@ class CompileRunTest(unittest.TestCase):
         llvm_boards.assert_not_called()
 
 
+class ShardTest(unittest.TestCase):
+    def test_parse_shard(self):
+        self.assertEqual(RUNNER.parse_shard("3/16"), (3, 16))
+        for value in ("1", "0/16", "17/16", "a/b"):
+            with self.subTest(value=value), self.assertRaises(
+                RUNNER.argparse.ArgumentTypeError
+            ):
+                RUNNER.parse_shard(value)
+
+    @mock.patch.object(RUNNER.subprocess, "run")
+    def test_applications_are_distributed_round_robin(self, run):
+        run.return_value = SimpleNamespace(stdout="app1 app2 app3 app4")
+        selected = RUNNER.select_shard_applications(
+            ["all"], (2, 2), Path("/riot"), {}
+        )
+        self.assertEqual(selected, ["app2", "app4"])
+        run.assert_called_once()
+
+    @mock.patch.object(RUNNER.subprocess, "run")
+    def test_explicit_applications_are_sharded_without_discovery(self, run):
+        selected = RUNNER.select_shard_applications(
+            ["app1", "app2", "app3"], (1, 2), Path("/riot"), {}
+        )
+        self.assertEqual(selected, ["app1", "app3"])
+        run.assert_not_called()
+
+
 class ExecuteRunTest(unittest.TestCase):
     def test_failure_output_is_kept_in_job_log(self):
         with tempfile.TemporaryDirectory() as temporary_dir:
@@ -138,6 +165,75 @@ class ExecuteRunTest(unittest.TestCase):
             job_log = result_dir / results[0]["log"]
             self.assertIn("compiler error", job_log.read_text())
             self.assertIn("FAIL", job_log.read_text())
+
+
+class MergeReportTest(unittest.TestCase):
+    def write_shard(self, result_dir, index):
+        shard_dir = result_dir / "shard-{}".format(index)
+        shard_dir.mkdir(parents=True)
+        metadata = {
+            "started": "2026-12-01T00:00:00+00:00",
+            "finished": "2026-12-01T00:00:01+00:00",
+            "duration_seconds": 1.0,
+            "source_commit": "deadbeef",
+            "flake_lock_sha256": "cafebabe",
+            "nix_version": "nix (Nix) test",
+            "compile_exit_code": 0,
+            "command": ["run"],
+            "runs": [
+                {
+                    "toolchain": "gnu",
+                    "boards": ["native64"],
+                    "command": ["run"],
+                    "exit_code": 0,
+                    "result_count": 1,
+                }
+            ],
+            "toolchain": "gnu",
+            "jobs": 8,
+            "riot_dir": "/src/riot",
+            "nix_flake": "/opt/riot-flake",
+        }
+        report = {
+            "metadata": metadata,
+            "summary": {"passed": 1, "failed": 0, "skipped": 0, "total": 1},
+            "results": [
+                {
+                    "app": "app{}".format(index),
+                    "board": "native64",
+                    "toolchain": "gnu",
+                    "status": "PASS",
+                    "reason": "",
+                    "log": "logs/job.log",
+                }
+            ],
+        }
+        (shard_dir / "report.json").write_text(json.dumps(report))
+        (shard_dir / "output.txt").write_text("shard output\n")
+
+    def test_merge_reports(self):
+        with tempfile.TemporaryDirectory() as temporary_dir:
+            result_dir = Path(temporary_dir)
+            self.write_shard(result_dir, 1)
+            self.write_shard(result_dir, 2)
+            self.assertEqual(RUNNER.merge_shard_reports(result_dir, 2), 0)
+            merged = json.loads((result_dir / "report.json").read_text())
+            self.assertEqual(merged["summary"]["passed"], 2)
+            self.assertEqual(merged["metadata"]["jobs"], 16)
+            self.assertEqual(
+                merged["results"][0]["log"], "shard-1/logs/job.log"
+            )
+            self.assertIn(
+                "===== shard 2 =====", (result_dir / "output.txt").read_text()
+            )
+
+    def test_missing_shard_fails_merged_report(self):
+        with tempfile.TemporaryDirectory() as temporary_dir:
+            result_dir = Path(temporary_dir)
+            self.write_shard(result_dir, 1)
+            self.assertEqual(RUNNER.merge_shard_reports(result_dir, 2), 1)
+            merged = json.loads((result_dir / "report.json").read_text())
+            self.assertEqual(merged["metadata"]["missing_shards"], [2])
 
 
 class TerminationTest(unittest.TestCase):

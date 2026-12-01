@@ -49,6 +49,38 @@ produces a complete report.
 
 Podman accepts the same commands; replace `docker` with `podman`.
 
+## Parallel full build on a 128-core server
+
+Run the parallel wrapper from the repository root:
+
+```sh
+./dist/nix/ci/run_sharded.sh
+```
+
+It defaults to **16 containers with `JOBS=8` each**, using up to 128 cores.
+Applications are distributed deterministically in round-robin order. Every
+container has an independent source tree, build directory, result directory,
+and cache. The container image layers are shared.
+
+Override the defaults or use Podman when needed:
+
+```sh
+SHARDS=32 JOBS=4 ./dist/nix/ci/run_sharded.sh
+CONTAINER_TOOL=podman SHARDS=16 JOBS=8 ./dist/nix/ci/run_sharded.sh
+```
+
+For useful CPU utilization, keep `SHARDS * JOBS` close to the available core
+count. Static sharding cannot perfectly balance application build times.
+Additional runner arguments are forwarded to every shard, for example:
+
+```sh
+./dist/nix/ci/run_sharded.sh --toolchain gnu --no-nightly
+```
+
+The wrapper builds the image, starts all shards, waits for them, and writes a
+merged top-level report. Individual reports remain in `nix-ci-results/shard-N/`.
+Use a separate `RESULT_DIR` or `CACHE_DIR` to change the output locations.
+
 ## Reports
 
 The results directory contains:

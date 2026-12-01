@@ -12,6 +12,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -140,8 +141,11 @@ def write_reports(result_dir, metadata, results, output_log, trailing_lines):
     )
     empty_run_names = ", ".join(run["toolchain"] for run in empty_runs) or "None"
     command_details = "<br>".join(
-        "**{}**: `{}` (exit {})".format(
-            run["toolchain"], " ".join(run["command"]), run["exit_code"]
+        "**{}{}**: `{}` (exit {})".format(
+            "shard {} ".format(run["shard"]) if "shard" in run else "",
+            run["toolchain"],
+            " ".join(run["command"]),
+            run["exit_code"],
         )
         for run in runs
     )
@@ -226,6 +230,17 @@ def sha256_file(path):
         return "unknown"
 
 
+def parse_shard(value):
+    """Parse an INDEX/COUNT application shard specification."""
+    try:
+        index, count = (int(part) for part in value.split("/", 1))
+    except (TypeError, ValueError):
+        raise argparse.ArgumentTypeError("shard must use INDEX/COUNT") from None
+    if index < 1 or count < 1 or index > count:
+        raise argparse.ArgumentTypeError("shard requires 1 <= INDEX <= COUNT")
+    return index, count
+
+
 def parse_args():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--riot-dir", type=Path, default=Path.cwd())
@@ -240,11 +255,38 @@ def parse_args():
     parser.add_argument("--toolchain", choices=("all", "gnu", "llvm"), default="all")
     parser.add_argument("--jobs", type=int, default=int(os.environ.get("JOBS", "4")))
     parser.add_argument(
+        "--shard",
+        type=parse_shard,
+        metavar="INDEX/COUNT",
+        help="build only this round-robin application shard",
+    )
+    parser.add_argument("--merge-reports", action="store_true")
+    parser.add_argument("--shard-count", type=int, default=0)
+    parser.add_argument(
         "--no-nightly",
         action="store_true",
         help="disable NIGHTLY=1 in compile_like_murdock.py",
     )
     return parser.parse_args()
+
+
+def select_shard_applications(apps, shard, riot_dir, env):
+    """Select a deterministic round-robin subset of applications."""
+    if apps == ["all"]:
+        apps = subprocess.run(
+            ["make", "info-applications", "--no-print-directory"],
+            cwd=riot_dir,
+            env=env,
+            check=True,
+            stdout=subprocess.PIPE,
+            text=True,
+            timeout=120,
+        ).stdout.split()
+    index, count = shard
+    selected = apps[index - 1 :: count]
+    if not selected:
+        raise ValueError("application shard {}/{} is empty".format(index, count))
+    return selected
 
 
 def murdock_llvm_boards(riot_dir, env):
@@ -401,6 +443,107 @@ def execute_compile_run(run, riot_dir, env, result_dir, full_log, jsonl_log):
     return results, trailing_lines
 
 
+def merge_shard_reports(result_dir, shard_count):
+    """Merge shard reports into one top-level report without rerunning builds."""
+    reports = []
+    missing_shards = []
+    results = []
+    runs = []
+    output_log = result_dir / "output.txt"
+
+    with output_log.open("w", encoding="utf-8") as combined_output:
+        for index in range(1, shard_count + 1):
+            shard_dir = result_dir / "shard-{}".format(index)
+            report_path = shard_dir / "report.json"
+            if not report_path.exists():
+                missing_shards.append(index)
+                continue
+            report = json.loads(report_path.read_text(encoding="utf-8"))
+            reports.append((index, report))
+            combined_output.write("\n===== shard {} =====\n".format(index))
+            shard_output = shard_dir / "output.txt"
+            if shard_output.exists():
+                with shard_output.open("r", encoding="utf-8") as source:
+                    shutil.copyfileobj(source, combined_output)
+
+            for result in report["results"]:
+                result = dict(result)
+                result["log"] = "shard-{}/{}".format(index, result["log"])
+                result["shard"] = index
+                results.append(result)
+            for run in report["metadata"]["runs"]:
+                run = dict(run)
+                run["shard"] = index
+                runs.append(run)
+
+    for index in missing_shards:
+        runs.append(
+            {
+                "toolchain": "not run",
+                "boards": [],
+                "command": ["shard did not produce a report"],
+                "exit_code": 1,
+                "result_count": 0,
+                "shard": index,
+            }
+        )
+
+    if reports:
+        started = min(report["metadata"]["started"] for _, report in reports)
+        finished = max(report["metadata"]["finished"] for _, report in reports)
+        duration = (
+            datetime.datetime.fromisoformat(finished)
+            - datetime.datetime.fromisoformat(started)
+        ).total_seconds()
+    else:
+        started = finished = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        duration = 0
+
+    def unique_metadata(key):
+        return ", ".join(
+            sorted(
+                {
+                    str(report["metadata"].get(key, "unknown"))
+                    for _, report in reports
+                }
+            )
+        ) or "unknown"
+
+    aggregate_returncode = next(
+        (run["exit_code"] for run in runs if run["exit_code"] not in (None, 0)), 0
+    )
+    metadata = {
+        "started": started,
+        "finished": finished,
+        "duration_seconds": duration,
+        "source_commit": unique_metadata("source_commit"),
+        "flake_lock_sha256": unique_metadata("flake_lock_sha256"),
+        "nix_version": unique_metadata("nix_version"),
+        "compile_exit_code": aggregate_returncode,
+        "command": ["merge_shard_reports"],
+        "runs": runs,
+        "toolchain": "all",
+        "jobs": sum(int(report["metadata"]["jobs"]) for _, report in reports),
+        "riot_dir": unique_metadata("riot_dir"),
+        "nix_flake": unique_metadata("nix_flake"),
+        "missing_shards": missing_shards,
+        "shards": [
+            {"shard": index, "summary": report["summary"]}
+            for index, report in reports
+        ],
+    }
+    with (result_dir / "results.jsonl").open("w", encoding="utf-8") as results_log:
+        for result in results:
+            results_log.write(json.dumps(result, sort_keys=True) + "\n")
+    trailing_lines = [
+        "Shard {} did not produce a report.\n".format(index)
+        for index in missing_shards
+    ]
+    outcome = write_reports(result_dir, metadata, results, output_log, trailing_lines)
+    print("Merged report: {}".format(result_dir / "report.md"))
+    return 0 if outcome == "PASS" and aggregate_returncode == 0 else 1
+
+
 def create_build_environment(riot_dir):
     """Create the per-build environment from the outer Nix shell."""
     env = os.environ.copy()
@@ -441,8 +584,16 @@ def main():
     result_dir.mkdir(parents=True, exist_ok=True)
     if args.jobs < 1:
         raise ValueError("--jobs must be at least 1")
+    if args.merge_reports:
+        if args.shard_count < 1:
+            raise ValueError("--merge-reports requires --shard-count")
+        return merge_shard_reports(result_dir, args.shard_count)
+    if args.shard_count:
+        raise ValueError("--shard-count is only valid with --merge-reports")
 
     env = create_build_environment(riot_dir)
+    if args.shard:
+        args.apps = select_shard_applications(args.apps, args.shard, riot_dir, env)
     runs = create_compile_runs(args, riot_dir, env)
 
     started_monotonic = time.monotonic()
@@ -501,6 +652,7 @@ def main():
                 "runs": runs,
                 "toolchain": args.toolchain,
                 "jobs": args.jobs,
+                "shard": "{}/{}".format(*args.shard) if args.shard else None,
                 "riot_dir": str(riot_dir),
                 "nix_flake": env["NIX_FLAKE"],
             }
