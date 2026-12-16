@@ -63,6 +63,23 @@ int cord_ep_discover_regif(const sock_udp_ep_t *remote,
                            char *regif, size_t maxlen);
 
 /**
+ * @brief   Automatically discover a RD without a preconfigured IP address
+ *
+ * Probes the All CoAP Nodes multicast addresses (`ff05::fd`, `ff02::fd`) as
+ * defined in RFC 9176 Section 4.1, and falls back to probing routers learned
+ * via IPv6 Router Advertisements when GNRC NIB is available.
+ *
+ * @param[out] remote   remote endpoint of the discovered RD
+ * @param[out] regif    the registration interface is written to this buffer
+ * @param[in]  maxlen   size of @p regif
+ *
+ * @return  CORD_EP_OK on success
+ * @return  CORD_EP_NORD if no RD could be discovered
+ * @return  CORD_EP_ERR on any other internal error
+ */
+int cord_ep_discover_rd(sock_udp_ep_t *remote, char *regif, size_t maxlen);
+
+/**
  * @brief   Initiate the node registration by sending an empty push
  *
  * - if registration fails (e.g. timeout), we are not associated with any RD

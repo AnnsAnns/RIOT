@@ -17,19 +17,37 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
+#include "modules.h"
 #include "net/cord/config.h"
 #include "net/cord/ep.h"
 #include "net/gnrc/netif.h"
-#include "net/nanocoap.h"
+#include "net/ipv6/addr.h"
 #include "net/sock/util.h"
-#include "uri_parser.h"
 #include "shell.h"
+#include "uri_parser.h"
+
+#if IS_USED(MODULE_UNICOAP)
+#include "net/unicoap.h"
+#define _CORD_COAP_PORT     UNICOAP_DEFAULT_COAP_PORT
+#else
+#include "net/nanocoap.h"
+#define _CORD_COAP_PORT     COAP_PORT
+#endif
 
 static int _make_sock_ep(sock_udp_ep_t *ep, const char *addr)
 {
-    ep->port = 0;
-    if (sock_udp_name2ep(ep, addr) < 0) {
+    ipv6_addr_t v6;
+
+    memset(ep, 0, sizeof(*ep));
+    if (ipv6_addr_from_str(&v6, addr) != NULL) {
+        ep->family = AF_INET6;
+        ep->netif = SOCK_ADDR_ANY_NETIF;
+        ep->port = _CORD_COAP_PORT;
+        memcpy(ep->addr.ipv6, v6.u8, sizeof(ep->addr.ipv6));
+    }
+    else if (sock_udp_name2ep(ep, addr) < 0) {
         return -1;
     }
     /* if netif not specified in addr */
@@ -39,7 +57,7 @@ static int _make_sock_ep(sock_udp_ep_t *ep, const char *addr)
     }
     ep->family = AF_INET6;
     if (ep->port == 0) {
-        ep->port = COAP_PORT;
+        ep->port = _CORD_COAP_PORT;
     }
     return 0;
 }
@@ -50,11 +68,18 @@ static int _cord_ep_handler(int argc, char **argv)
 
     if ((argc > 1) && (strcmp(argv[1], "register") == 0)) {
         if (argc < 3) {
-            printf("usage: %s register <registration uri>\n", argv[0]);
-            puts(
-                "If the registration URI's path is empty, the registration resource is auto-discovered");
-            printf("example: %s register coap://[2001:db8::1]:99\n", argv[0]);
-            return 1;
+            sock_udp_ep_t remote;
+            char regif[CONFIG_CORD_URI_MAX];
+
+            puts("Auto-discovering RD and registering...");
+            if ((cord_ep_discover_rd(&remote, regif, sizeof(regif)) != CORD_EP_OK) ||
+                (cord_ep_register(&remote, regif) != CORD_EP_OK)) {
+                puts("failure: registration failed");
+                return 1;
+            }
+            puts("registration successful\n");
+            cord_ep_dump_status();
+            return 0;
         }
 
         uri_parser_result_t uri_result;
@@ -62,14 +87,15 @@ static int _cord_ep_handler(int argc, char **argv)
             puts("error: unable to parse uri");
             return 1;
         }
-        sock_udp_ep_t remote;
+        sock_udp_ep_t remote = { 0 };
         remote.family = AF_INET6;
         remote.netif = SOCK_ADDR_ANY_NETIF;
         remote.port = uri_result.port;
 
-        if ((uri_result.scheme_len == 4) && (strncmp(uri_result.scheme, "coap", 4) == 0)) {
+        if ((uri_result.scheme_len == 4) &&
+            (strncmp(uri_result.scheme, "coap", 4) == 0)) {
             if (uri_result.port == 0) {
-                remote.port = COAP_PORT;
+                remote.port = _CORD_COAP_PORT;
             }
         }
         else {
@@ -82,10 +108,15 @@ static int _cord_ep_handler(int argc, char **argv)
             return 1;
         }
 
-        if (!ipv6_addr_from_buf((ipv6_addr_t *)&remote.addr.ipv6, uri_result.ipv6addr,
-                                uri_result.ipv6addr_len)) {
+        if (!ipv6_addr_from_buf((ipv6_addr_t *)&remote.addr.ipv6,
+                                uri_result.ipv6addr, uri_result.ipv6addr_len)) {
             puts("error: IPv6 address malformed");
             return 1;
+        }
+
+        if (ipv6_addr_is_link_local((const ipv6_addr_t *)&remote.addr.ipv6) &&
+            (gnrc_netif_numof() == 1)) {
+            remote.netif = (uint16_t)gnrc_netif_iter(NULL)->pid;
         }
 
         puts("Registering with RD now, this may take a short while...");
@@ -98,12 +129,23 @@ static int _cord_ep_handler(int argc, char **argv)
         }
     }
     else if ((argc > 1) && (strcmp(argv[1], "discover") == 0)) {
-        if (argc < 3) {
-            printf("usage: %s discover <server address>\n", argv[0]);
-            return 1;
-        }
-        char regif[CONFIG_NANOCOAP_URI_MAX];
+        char regif[CONFIG_CORD_URI_MAX];
         sock_udp_ep_t remote;
+
+        if (argc < 3) {
+            puts("Auto-discovering RD...");
+            if (cord_ep_discover_rd(&remote, regif, sizeof(regif)) == CORD_EP_OK) {
+                char addr[IPV6_ADDR_MAX_STR_LEN];
+                ipv6_addr_to_str(addr, (const ipv6_addr_t *)remote.addr.ipv6,
+                                 sizeof(addr));
+                printf("discovered RD at coap://[%s]:%u%s\n",
+                       addr, (unsigned)remote.port, regif);
+            }
+            else {
+                puts("error: unable to discover RD");
+            }
+            return 0;
+        }
         if (_make_sock_ep(&remote, argv[2]) < 0) {
             printf("error: unable to parse address\n");
             return 1;
@@ -149,7 +191,7 @@ static int _cord_ep_handler(int argc, char **argv)
         cord_ep_dump_status();
     }
     else {
-        printf("usage: %s <register|discover|update|remove|info>\n",
+        printf("usage: %s <register [uri]|discover [addr]|update|remove|info>\n",
                argv[0]);
         return 1;
     }

@@ -15,10 +15,14 @@
  * @}
  */
 
+#include <errno.h>
+#include <stdio.h>
+#include <string.h>
+
 #include "fmt.h"
 #include "luid.h"
+#include "modules.h"
 
-#include "net/gcoap.h"
 #include "net/cord/common.h"
 
 #define ENABLE_DEBUG 0
@@ -50,6 +54,7 @@ void cord_common_init(void)
 #endif
 }
 
+#if IS_USED(MODULE_GCOAP)
 int cord_common_add_qstring(coap_pkt_t *pkt)
 {
     /* extend the url with some query string options */
@@ -88,3 +93,54 @@ int cord_common_add_qstring(coap_pkt_t *pkt)
 
     return 0;
 }
+#endif /* IS_USED(MODULE_GCOAP) */
+
+#if IS_USED(MODULE_UNICOAP)
+static int _unicoap_add_kv_query(unicoap_options_t *options,
+                                 const char *key, const char *val)
+{
+    char qbuf[64];
+    int n = snprintf(qbuf, sizeof(qbuf), "%s=%s", key, val);
+
+    if ((n < 0) || ((size_t)n >= sizeof(qbuf))) {
+        return -ENOBUFS;
+    }
+    return unicoap_options_add_uri_query(options, qbuf, (size_t)n);
+}
+
+int cord_common_add_qstring_unicoap(unicoap_options_t *options)
+{
+    int res = _unicoap_add_kv_query(options, "ep", cord_common_ep);
+    if (res < 0) {
+        return res;
+    }
+
+#if CONFIG_CORD_LT
+    char lt[11];
+    lt[fmt_u32_dec(lt, CONFIG_CORD_LT)] = '\0';
+    res = _unicoap_add_kv_query(options, "lt", lt);
+    if (res < 0) {
+        return res;
+    }
+#endif
+
+#ifdef CORD_D
+    res = _unicoap_add_kv_query(options, "d", CORD_D);
+    if (res < 0) {
+        return res;
+    }
+#endif
+
+#ifdef CONFIG_CORD_EXTRAARGS
+    static const char *extra[] = { CONFIG_CORD_EXTRAARGS };
+    for (unsigned i = 0; i < ARRAY_SIZE(extra); ++i) {
+        res = unicoap_options_add_uri_query_string(options, extra[i]);
+        if (res < 0) {
+            return res;
+        }
+    }
+#endif
+
+    return 0;
+}
+#endif /* IS_USED(MODULE_UNICOAP) */

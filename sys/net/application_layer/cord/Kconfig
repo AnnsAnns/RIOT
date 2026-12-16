@@ -41,4 +41,18 @@ config CORD_EP
     help
         Configure node's endpoint ID.
 
+config CORD_EP_AUTO_DISCOVER
+    bool "Automatically discover and register with an RD on startup"
+    depends on USEMODULE_CORD_EP_STANDALONE
+    help
+        Enable automatic CoRE RD discovery (via CoAP multicast and IPv6
+        router discovery fallback) and registration in cord_ep_standalone.
+
+config CORD_EP_RETRY_INTERVAL
+    int "Retry interval in seconds when automatic RD discovery fails"
+    default 15
+    depends on CORD_EP_AUTO_DISCOVER
+    help
+        Configure the retry interval in seconds for automatic RD discovery.
+
 endmenu # CoRE RD client

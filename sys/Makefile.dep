@@ -610,12 +610,34 @@ endif
 ifneq (,$(filter cord_common,$(USEMODULE)))
   USEMODULE += fmt
   USEMODULE += luid
-  USEMODULE += gcoap
+  ifeq (,$(filter unicoap,$(USEMODULE)))
+    USEMODULE += gcoap
+  else
+    USEMODULE += unicoap_client
+    USEMODULE += unicoap_driver_udp
+  endif
 endif
 
-ifneq (,$(filter cord_lc cord_ep,$(USEMODULE)))
+ifneq (,$(filter cord_ep,$(USEMODULE)))
   USEMODULE += core_thread_flags
   USEMODULE += cord_common
+  USEMODULE += random
+  USEMODULE += sock_udp
+  USEMODULE += ztimer_msec
+  ifneq (,$(filter unicoap,$(USEMODULE)))
+    USEMODULE += unicoap_server
+  endif
+  ifneq (,$(filter ztimer_xtimer_compat,$(USEMODULE)))
+    # requires 64bit timestamps when using xtimer
+    USEMODULE += ztimer64_xtimer_compat
+  endif
+endif
+
+ifneq (,$(filter cord_lc,$(USEMODULE)))
+  USEMODULE += core_thread_flags
+  USEMODULE += cord_common
+  USEMODULE += gcoap
+  USEMODULE += clif
   ifneq (,$(filter ztimer_xtimer_compat,$(USEMODULE)))
     # requires 64bit timestamps when using xtimer
     USEMODULE += ztimer64_xtimer_compat
@@ -629,10 +651,6 @@ endif
 ifneq (,$(filter cord_ep_standalone,$(USEMODULE)))
   USEMODULE += cord_ep
   USEMODULE += ztimer_msec
-endif
-
-ifneq (,$(filter cord_lc,$(USEMODULE)))
-  USEMODULE += clif
 endif
 
 ifneq (,$(filter usbus%,$(USEMODULE)))

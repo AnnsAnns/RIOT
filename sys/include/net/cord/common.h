@@ -17,7 +17,15 @@
  * @author      Hauke Petersen <hauke.petersen@fu-berlin.de>
  */
 
+#include "modules.h"
 #include "net/cord/config.h"
+
+#if IS_USED(MODULE_GCOAP) || defined(DOXYGEN)
+#include "net/gcoap.h"
+#endif
+#if IS_USED(MODULE_UNICOAP) || defined(DOXYGEN)
+#include "net/unicoap.h"
+#endif
 
 #ifdef __cplusplus
 extern "C" {
@@ -43,6 +51,7 @@ static inline const char *cord_common_get_ep(void)
     return (const char *)cord_common_ep;
 }
 
+#if IS_USED(MODULE_GCOAP) || defined(DOXYGEN)
 /**
  * @brief   Add selected query string options to a gcoap request
  *
@@ -51,10 +60,30 @@ static inline const char *cord_common_get_ep(void)
  *  - [optional] `lt` -> if defined by CONFIG_CORD_LT
  *  - [optional] 'd'  -> if defined by CORD_D
  *
- *  @return  0 on success
- *  @return  <0 on error
+ * @param[in,out] pkt   CoAP packet to add query options to
+ *
+ * @return  0 on success
+ * @return  <0 on error
  */
 int cord_common_add_qstring(coap_pkt_t *pkt);
+#endif
+
+#if IS_USED(MODULE_UNICOAP) || defined(DOXYGEN)
+/**
+ * @brief   Add selected query string options to a unicoap options container
+ *
+ * This function adds:
+ *  - `ep` -> as extracted by cord_common_get_ep()
+ *  - [optional] `lt` -> if defined by CONFIG_CORD_LT
+ *  - [optional] `d`  -> if defined by CORD_D
+ *
+ * @param[in,out] options   unicoap options container to add query options to
+ *
+ * @return  0 on success
+ * @return  <0 on error
+ */
+int cord_common_add_qstring_unicoap(unicoap_options_t *options);
+#endif
 
 #ifdef __cplusplus
 }
